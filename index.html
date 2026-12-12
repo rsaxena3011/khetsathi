@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KhetSathi - Farm Assist Robot Simulation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Arial, sans-serif; background: #f4f9ec; color: #1d2b16; }
+  header { background: linear-gradient(90deg, #2e7d32, #66bb3a); color: #fff; padding: 18px 24px; }
+  header h1 { font-size: 30px; letter-spacing: .5px; }
+  header p { font-size: 15px; opacity: .95; margin-top: 4px; }
+  .wrap { display: flex; flex-wrap: wrap; gap: 18px; padding: 18px; max-width: 1280px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(46,90,30,.14); padding: 16px; }
+  .field-card { flex: 1 1 640px; }
+  .side { flex: 1 1 340px; display: flex; flex-direction: column; gap: 18px; }
+  h2 { font-size: 17px; margin-bottom: 10px; color: #2e7d32; }
+  #field { position: relative; width: 100%; aspect-ratio: 12 / 8; background: #8a5a33; border-radius: 10px; overflow: hidden; }
+  .plot { position: absolute; border: 1px solid rgba(255,255,255,.35); display: flex; align-items: center; justify-content: center; font-size: 15px; transition: background .4s; }
+  #robot { position: absolute; width: 7.2%; aspect-ratio: 1; transform: translate(-50%,-50%); transition: left .45s linear, top .45s linear; z-index: 5; filter: drop-shadow(0 3px 4px rgba(0,0,0,.35)); }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid #bbb; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
+  button { background: #2e7d32; color: #fff; border: 0; border-radius: 9px; padding: 11px 16px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #256528; }
+  button.secondary { background: #efefef; color: #1d2b16; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, label.chk { font-size: 14px; padding: 9px; border-radius: 8px; border: 1px solid #c8d6bd; background: #fff; }
+  .metric { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px dashed #dfe8d4; font-size: 14.5px; }
+  .metric b { color: #1b5e20; }
+  .formula { font-size: 12.5px; color: #5a6b50; padding: 2px 0 8px; border-bottom: 1px dashed #dfe8d4; }
+  .big-save { background: #e8f5d9; border: 2px solid #66bb3a; border-radius: 12px; padding: 12px; text-align: center; margin-top: 12px; }
+  .big-save .amt { font-size: 30px; font-weight: 800; color: #1b5e20; }
+  #queue, #log { list-style: none; font-size: 13.5px; max-height: 180px; overflow-y: auto; }
+  #queue li, #log li { padding: 5px 8px; border-radius: 6px; margin-bottom: 4px; background: #f4f9ec; }
+  #queue li.done { background: #e0f0cf; color: #33691e; }
+  #queue li.active { background: #fff3c4; font-weight: 600; }
+  .note { font-size: 12.5px; color: #5a6b50; line-height: 1.5; }
+  footer { text-align: center; padding: 14px; font-size: 13px; color: #5a6b50; }
+</style>
+</head>
+<body>
+<header>
+  <h1>KhetSathi</h1>
+  <p>A small farm assist robot for one acre farms. It scans every plot, waters only the dry ones, and feeds only the weak ones.</p>
+</header>
+
+<div class="wrap">
+  <div class="card field-card">
+    <h2>Live field simulation: 1 acre, 96 plots</h2>
+    <div id="field"></div>
+    <div class="legend">
+      <span><i class="sw" style="background:#43a047"></i> Healthy</span>
+      <span><i class="sw" style="background:#fdd835"></i> Needs water</span>
+      <span><i class="sw" style="background:#fb8c00"></i> Needs fertilizer</span>
+      <span><i class="sw" style="background:#c62828"></i> Pest risk</span>
+      <span><i class="sw" style="background:#8d6e63"></i> Not scanned yet</span>
+    </div>
+    <div class="controls">
+      <button id="btnScan">1. Run health scan</button>
+      <button id="btnTasks" disabled>2. Run robot tasks</button>
+      <button id="btnReset" class="secondary">Reset field</button>
+      <select id="crop">
+        <option value="tomato">Crop: Tomato</option>
+        <option value="wheat">Crop: Wheat</option>
+        <option value="cotton">Crop: Cotton</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="dry"> Dry spell week</label>
+    </div>
+    <p class="note" style="margin-top:10px">How to try it: press Run health scan. The robot walks every row and reads soil moisture and leaf colour per plot. Then press Run robot tasks. It visits only the plots that need help, worst first.</p>
+  </div>
+
+  <div class="side">
+    <div class="card">
+      <h2>Savings vs blanket practice (per acre, per cycle)</h2>
+      <div class="metric"><span>Water used</span><b id="mWater">Run the scan first</b></div>
+      <div class="formula" id="fWater">Blanket flood watering uses 60,000 litres on this acre.</div>
+      <div class="metric"><span>Fertilizer used</span><b id="mFert">Run the scan first</b></div>
+      <div class="formula" id="fFert">Blanket spreading uses 50 kg on this acre.</div>
+      <div class="metric"><span>Farmer time</span><b id="mTime">Run the scan first</b></div>
+      <div class="formula">Manual scouting plus watering takes about 6 hours. The robot does it in about 1.2 hours of supervision.</div>
+      <div class="big-save">
+        <div>Estimated saving this cycle</div>
+        <div class="amt" id="mSave">Rs 0</div>
+        <div class="note" id="fSave">Water at Rs 0.08 per litre pumped. Fertilizer at Rs 27 per kg. Labour at Rs 60 per hour.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Robot task queue</h2>
+      <ul id="queue"><li>No tasks yet. Run the health scan.</li></ul>
+    </div>
+
+    <div class="card">
+      <h2>Field log</h2>
+      <ul id="log"><li>Robot parked at the field gate. Battery 100%.</li></ul>
+    </div>
+  </div>
+</div>
+
+<footer>KhetSathi simulation. Sensing logic is rule based today and ready for camera input on real hardware. All prices are stated assumptions, shown so any farmer can check the maths.</footer>
+
+<script>
+const COLS = 12, ROWS = 8, N = COLS * ROWS;
+const field = document.getElementById('field');
+const queueEl = document.getElementById('queue');
+const logEl = document.getElementById('log');
+let plots = [], tasks = [], busy = false, seed = 7;
+
+function rand() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+function log(msg) { const li = document.createElement('li'); li.textContent = msg; logEl.prepend(li); }
+
+const robot = document.createElement('div');
+robot.id = 'robot';
+robot.innerHTML = '<svg viewBox="0 0 100 100"><rect x="18" y="30" width="64" height="42" rx="10" fill="#1565c0"/><rect x="34" y="12" width="32" height="22" rx="6" fill="#42a5f5"/><circle cx="44" cy="23" r="5" fill="#fff"/><circle cx="58" cy="23" r="5" fill="#fff"/><circle cx="32" cy="78" r="12" fill="#263238"/><circle cx="68" cy="78" r="12" fill="#263238"/><rect x="46" y="70" width="8" height="16" fill="#90caf9"/></svg>';
+field.appendChild(robot);
+
+function moveRobot(c, r) {
+  robot.style.left = ((c + 0.5) / COLS * 100) + '%';
+  robot.style.top = ((r + 0.5) / ROWS * 100) + '%';
+}
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+function buildField() {
+  field.querySelectorAll('.plot').forEach(p => p.remove());
+  plots = [];
+  const dry = document.getElementById('dry').checked;
+  const crop = document.getElementById('crop').value;
+  const dryBias = dry ? 0.22 : 0;
+  const pestBias = crop === 'cotton' ? 0.10 : crop === 'tomato' ? 0.06 : 0.03;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const roll = rand();
+    let state = 'healthy';
+    if (roll < pestBias) state = 'pest';
+    else if (roll < pestBias + 0.16 + dryBias) state = 'dry';
+    else if (roll < pestBias + 0.34 + dryBias) state = 'weak';
+    const el = document.createElement('div');
+    el.className = 'plot';
+    el.style.left = (c / COLS * 100) + '%';
+    el.style.top = (r / ROWS * 100) + '%';
+    el.style.width = (100 / COLS) + '%';
+    el.style.height = (100 / ROWS) + '%';
+    el.style.background = '#8d6e63';
+    el.textContent = '🌱';
+    field.appendChild(el);
+    plots.push({ c, r, state, el, scanned: false, fixed: false });
+  }
+  field.appendChild(robot);
+  moveRobot(0, 0);
+  tasks = [];
+  queueEl.innerHTML = '<li>No tasks yet. Run the health scan.</li>';
+  document.getElementById('btnTasks').disabled = true;
+  updateMetrics(false);
+}
+
+const COLORS = { healthy: '#43a047', dry: '#fdd835', weak: '#fb8c00', pest: '#c62828' };
+const ICONS = { healthy: '🌿', dry: '🥀', weak: '🍂', pest: '🐛' };
+
+async function runScan() {
+  if (busy) return; busy = true;
+  document.getElementById('btnScan').disabled = true;
+  log('Scan started. Reading moisture and leaf colour plot by plot.');
+  for (let r = 0; r < ROWS; r++) {
+    const cols = r % 2 === 0 ? [...Array(COLS).keys()] : [...Array(COLS).keys()].reverse();
+    for (const c of cols) {
+      moveRobot(c, r);
+      const p = plots[r * COLS + c];
+      p.scanned = true;
+      p.el.style.background = COLORS[p.state];
+      p.el.textContent = ICONS[p.state];
+      await sleep(55);
+    }
+  }
+  const dry = plots.filter(p => p.state === 'dry').length;
+  const weak = plots.filter(p => p.state === 'weak').length;
+  const pest = plots.filter(p => p.state === 'pest').length;
+  log('Scan done. ' + dry + ' dry plots, ' + weak + ' weak plots, ' + pest + ' pest risk plots out of ' + N + '.');
+  buildQueue();
+  updateMetrics(true);
+  document.getElementById('btnTasks').disabled = tasks.length === 0;
+  document.getElementById('btnScan').disabled = false;
+  busy = false;
+}
+
+function buildQueue() {
+  const rank = { pest: 0, dry: 1, weak: 2 };
+  const label = { pest: 'Spray neem on plot', dry: 'Water plot', weak: 'Feed plot' };
+  tasks = plots.filter(p => p.state !== 'healthy')
+    .sort((a, b) => rank[a.state] - rank[b.state])
+    .map(p => ({ plot: p, text: label[p.state] + ' R' + (p.r + 1) + 'C' + (p.c + 1), done: false }));
+  queueEl.innerHTML = '';
+  tasks.slice(0, 40).forEach((t, i) => {
+    const li = document.createElement('li');
+    li.id = 'task-' + i;
+    li.textContent = (i + 1) + '. ' + t.text;
+    queueEl.appendChild(li);
+  });
+  if (tasks.length > 40) {
+    const li = document.createElement('li');
+    li.textContent = '... and ' + (tasks.length - 40) + ' more tasks in queue.';
+    queueEl.appendChild(li);
+  }
+}
+
+async function runTasks() {
+  if (busy) return; busy = true;
+  document.getElementById('btnTasks').disabled = true;
+  log('Task run started. Worst plots first: pest, then dry, then weak.');
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    const li = document.getElementById('task-' + i);
+    if (li) li.className = 'active';
+    moveRobot(t.plot.c, t.plot.r);
+    await sleep(240);
+    t.done = true; t.plot.fixed = true;
+    t.plot.el.style.background = '#43a047';
+    t.plot.el.textContent = '🌿';
+    if (li) { li.className = 'done'; li.textContent += '  ✓'; }
+  }
+  moveRobot(0, 0);
+  log('All ' + tasks.length + ' tasks done. Robot back at the gate. Battery ' + (100 - Math.round(tasks.length * 0.7)) + '%.');
+  busy = false;
+}
+
+function updateMetrics(scanned) {
+  const dry = plots.filter(p => p.state === 'dry').length;
+  const weak = plots.filter(p => p.state === 'weak').length;
+  if (!scanned) {
+    document.getElementById('mWater').textContent = 'Run the scan first';
+    document.getElementById('mFert').textContent = 'Run the scan first';
+    document.getElementById('mTime').textContent = 'Run the scan first';
+    document.getElementById('mSave').textContent = 'Rs 0';
+    return;
+  }
+  const blanketWater = 60000;
+  const robotWater = Math.round(dry / N * blanketWater * 0.55);
+  const waterSaved = blanketWater - robotWater;
+  const blanketFert = 50;
+  const robotFert = Math.round(weak / N * blanketFert * 0.7 * 10) / 10;
+  const fertSaved = Math.round((blanketFert - robotFert) * 10) / 10;
+  const timeSavedHrs = 4.8;
+  const saveRs = Math.round(waterSaved * 0.08 + fertSaved * 27 + timeSavedHrs * 60);
+  document.getElementById('mWater').textContent = robotWater.toLocaleString('en-IN') + ' L (saves ' + waterSaved.toLocaleString('en-IN') + ' L)';
+  document.getElementById('fWater').textContent = dry + ' of ' + N + ' plots are dry. Robot waters only those, at 55% of flood dose: ' + dry + '/' + N + ' x 60,000 x 0.55 = ' + robotWater.toLocaleString('en-IN') + ' L.';
+  document.getElementById('mFert').textContent = robotFert + ' kg (saves ' + fertSaved + ' kg)';
+  document.getElementById('fFert').textContent = weak + ' of ' + N + ' plots are weak. Robot doses only those, at 70% of blanket rate: ' + weak + '/' + N + ' x 50 x 0.7 = ' + robotFert + ' kg.';
+  document.getElementById('mTime').textContent = '1.2 hrs supervision (saves 4.8 hrs)';
+  document.getElementById('mSave').textContent = 'Rs ' + saveRs.toLocaleString('en-IN');
+  document.getElementById('fSave').textContent = 'Water ' + waterSaved.toLocaleString('en-IN') + ' L x Rs 0.08 = Rs ' + Math.round(waterSaved * 0.08).toLocaleString('en-IN') + '. Fertilizer ' + fertSaved + ' kg x Rs 27 = Rs ' + Math.round(fertSaved * 27) + '. Labour 4.8 hrs x Rs 60 = Rs 288.';
+}
+
+document.getElementById('btnScan').addEventListener('click', runScan);
+document.getElementById('btnTasks').addEventListener('click', runTasks);
+document.getElementById('btnReset').addEventListener('click', () => { if (busy) return; seed = Math.floor(Math.random() * 100000) + 1; buildField(); log('New field generated. Robot at the gate.'); });
+document.getElementById('crop').addEventListener('change', buildField);
+document.getElementById('dry').addEventListener('change', buildField);
+buildField();
+</script>
+</body>
+</html>
